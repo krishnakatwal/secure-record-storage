@@ -1,65 +1,99 @@
-import express from 'express'
+import express from "express";
 
-const router = express.Router()
+const router = express.Router();
 
-import Note from '../models/Notes.js'
-import { authMiddleware } from '../utils/auth.js'
- 
+import Note from "../models/Notes.js";
+import { authMiddleware } from "../utils/auth.js";
+
 // Apply authMiddleware to all routes in this file
 router.use(authMiddleware);
- 
+
 // GET /api/notes - Get all notes for the logged-in user
 // THIS IS THE ROUTE THAT CURRENTLY HAS THE FLAW
-router.get('/', async (req, res) => {
+router.get("/", async (req, res) => {
   // This currently finds all notes in the database.
   // It should only find notes owned by the logged in user.
   try {
-    const notes = await Note.find({});
+    const notes = await Note.find({ user: req.user._id });
     res.json(notes);
   } catch (err) {
     res.status(500).json(err);
   }
 });
- 
+
 // POST /api/notes - Create a new note
-router.post('/', async (req, res) => {
+router.post("/", async (req, res) => {
   try {
     const note = await Note.create({
       ...req.body,
       // The user ID needs to be added here
+      user: req.user._id,
     });
     res.status(201).json(note);
   } catch (err) {
     res.status(400).json(err);
   }
 });
- 
+/**Secure “Update Note”: Modify the PUT /:id route. Before updating a note, you must first find the note by its ID. 
+ * Then, check if the user field on that note matches the authenticated user’s _id.
+
+If they match, proceed with the update.
+If they do not match, return a 403 Forbidden status with an error message like "User is not authorized to update this note." */
+
 // PUT /api/notes/:id - Update a note
-router.put('/:id', async (req, res) => {
+router.put("/:id", async (req, res) => {
   try {
-    // This needs an authorization check
-    const note = await Note.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    const note = await Note.findById(req.params.id);
     if (!note) {
-      return res.status(404).json({ message: 'No note found with this id!' });
+      return res
+        .status(403)
+        .json({ message: "User is not authorized to update this note" });
     }
-    res.json(note);
+    if (note.user.toString() !== req.user._id) {
+      return res
+        .status(403)
+        .json({ message: "User is not authorized to update this note." });
+    }
+    // This needs an authorization check
+    const updatedNote = await Note.findByIdAndUpdate(req.params.id, req.body, {
+      new: true,
+    });
+
+    res.json(updatedNote);
   } catch (err) {
     res.status(500).json(err);
   }
 });
- 
+
+/**Secure “Delete Note”: Modify the DELETE /:id route. Similar to the update route,
+ *  you must check for ownership before deleting a note.
+
+Find the note by its ID.
+If the user is the owner, delete the note.
+If the user is not the owner, return a 403 Forbidden status with an appropriate error message. */
 // DELETE /api/notes/:id - Delete a note
-router.delete('/:id', async (req, res) => {
+
+router.delete("/:id", async (req, res) => {
   try {
-    // This needs an authorization check
-    const note = await Note.findByIdAndDelete(req.params.id);
+    const note = await Note.findById(req.params.id);
     if (!note) {
-      return res.status(404).json({ message: 'No note found with this id!' });
+      return res.status(404).json({ message: "No note found with this id!" });
     }
-    res.json({ message: 'Note deleted!' });
+    // This needs an authorization check
+    // const note = await Note.findByIdAndDelete(req.params.id);
+    console.log(note.user);
+    console.log(req.user._id);
+
+    if (note.user.toString() !== req.user._id) {
+      return res
+        .status(403)
+        .json({ message: "User is not authorized to update this note." });
+    }
+    await note.deleteOne();
+    res.json({ message: "Note deleted!" });
   } catch (err) {
     res.status(500).json(err);
   }
 });
- 
-export default router
+
+export default router;
